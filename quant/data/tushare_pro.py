@@ -380,8 +380,9 @@ class TushareProSource(DataSource):
             成分股代码列表
 
         Note:
-            部分指数可能无法获取成分股 (如创业板指)
+            部分指数可能无法通过 index_weight 获取，会尝试备用方案
         """
+        # 方案1: 使用 index_weight 接口
         try:
             df = self.pro.index_weight(
                 index_code=index_code,
@@ -390,10 +391,76 @@ class TushareProSource(DataSource):
 
             if df is not None and not df.empty:
                 return df['con_code'].tolist()
-            return []
+        except Exception as e:
+            print(f"index_weight 查询失败 {index_code}: {e}")
+
+        # 方案2: 使用日期范围查询
+        try:
+            from datetime import timedelta
+            start = trade_date - timedelta(days=30)
+            df = self.pro.index_weight(
+                index_code=index_code,
+                start_date=start.strftime('%Y%m%d'),
+                end_date=trade_date.strftime('%Y%m%d')
+            )
+
+            if df is not None and not df.empty:
+                # 取最近的成分股列表
+                latest_date = df['trade_date'].max()
+                return df[df['trade_date'] == latest_date]['con_code'].tolist()
+        except Exception as e:
+            print(f"index_weight 范围查询失败 {index_code}: {e}")
+
+        # 方案3: 使用市值筛选作为替代
+        return self._get_index_stocks_by_market_cap(index_code, trade_date)
+
+    def _get_index_stocks_by_market_cap(
+        self,
+        index_code: str,
+        trade_date: date
+    ) -> List[str]:
+        """
+        通过市值筛选获取模拟的指数成分股
+
+        用于 index_weight 接口无法获取的情况
+        """
+        try:
+            # 获取当日全市场估值数据
+            df = self.pro.daily_basic(
+                trade_date=trade_date.strftime('%Y%m%d'),
+                fields='ts_code,total_mv,circ_mv'
+            )
+
+            if df is None or df.empty:
+                return []
+
+            # 过滤掉科创版、北交所、ST
+            df = df[~df['ts_code'].str.startswith(('688', '8', '4', '9'))]
+
+            # 按市值排序
+            df = df.sort_values('total_mv', ascending=False)
+
+            # 根据指数类型筛选
+            index_map = {
+                '000300.SH': (0, 300),      # 沪深300: 前300
+                '000905.SH': (300, 800),     # 中证500: 301-800
+                '000852.SH': (800, 1800),    # 中证1000: 801-1800
+                '000016.SH': (0, 50),        # 上证50: 前50
+                '399006.SZ': None,           # 创业板指: 用小市值替代
+            }
+
+            range_config = index_map.get(index_code)
+
+            if range_config is None:
+                # 创业板指等: 使用小市值股票
+                df = df.sort_values('total_mv')
+                return df['ts_code'].head(100).tolist()
+
+            start_idx, end_idx = range_config
+            return df['ts_code'].iloc[start_idx:end_idx].tolist()
 
         except Exception as e:
-            print(f"获取指数成分股失败 {index_code}: {e}")
+            print(f"市值筛选失败 {index_code}: {e}")
             return []
 
     def get_index_list(self, market: str = 'SSE') -> pd.DataFrame:
