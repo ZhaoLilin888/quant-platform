@@ -1,0 +1,14 @@
+[Unit]
+Description=Quant Platform - Quantitative Trading Backtest Platform
+After=network.target
+
+[Service]
+Type=simple
+User=dev
+WorkingDirectory=/home/dev/quant-platform
+ExecStart=/usr/local/bin/streamlit run web/app.py --server.port 8501 --server.address 127.0.0.1 --server.headless true --browser.gatherUsageStats false
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

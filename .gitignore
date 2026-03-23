@@ -65,3 +65,5 @@ data/cache/
 results/
 reports/
 *.html
+.env
+nohup.out
