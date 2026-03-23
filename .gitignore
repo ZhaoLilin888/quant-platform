@@ -67,3 +67,5 @@ reports/
 *.html
 .env
 nohup.out
+saved_strategies/*.py
+!saved_strategies/.gitkeep
